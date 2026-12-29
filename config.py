@@ -1,0 +1,33 @@
+APP_NAME = "FOREX AI PRO"
+
+DEFAULT_SYMBOL = "EURUSD=X"
+
+SYMBOLS = [
+    "EURUSD=X",
+    "GBPUSD=X",
+    "USDJPY=X",
+    "AUDUSD=X",
+    "XAUUSD=X"
+]
+
+TIMEFRAMES = [
+    "5m",
+    "15m",
+    "30m",
+    "1h",
+    "1d"
+]
+
+DEFAULT_PERIOD = "1mo"
+
+RSI_PERIOD = 14
+
+EMA_PERIOD = 20
+
+SMA_SHORT = 20
+
+SMA_LONG = 50
+
+TRADING_MODE = "DEMO"
+
+AUTO_TRADING = False
