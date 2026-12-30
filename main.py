@@ -4,6 +4,7 @@ import requests
 import plotly.graph_objects as go
 
 from indicators import get_indicators
+from backtest import run_backtest
 
 st.set_page_config(
     page_title="FOREX AI PRO",
@@ -12,14 +13,13 @@ st.set_page_config(
 )
 
 st.title("🚀 FOREX AI PRO")
-st.caption("Multi-Timeframe Market Analysis")
+st.caption("Multi-Timeframe Analysis & Backtesting")
 
 try:
     API_KEY = st.secrets["TWELVE_DATA_API_KEY"]
 except Exception:
-    st.error("API Key پیدا نشد. بخش Secrets را بررسی کن.")
+    st.error("API Key پیدا نشد.")
     st.stop()
-
 
 symbols = {
     "EUR/USD": "EUR/USD",
@@ -30,16 +30,16 @@ symbols = {
     "XAU/USD": "XAU/USD"
 }
 
-selected_symbol = st.sidebar.selectbox(
-    "انتخاب نماد",
-    list(symbols.keys())
-)
-
 timeframes = {
     "۱۵ دقیقه": "15min",
     "۱ ساعت": "1h",
     "روزانه": "1day"
 }
+
+selected_symbol = st.sidebar.selectbox(
+    "انتخاب نماد",
+    list(symbols.keys())
+)
 
 
 def get_market_data(symbol, interval):
@@ -49,7 +49,7 @@ def get_market_data(symbol, interval):
         params={
             "symbol": symbol,
             "interval": interval,
-            "outputsize": 250,
+            "outputsize": 500,
             "order": "ASC",
             "apikey": API_KEY
         },
@@ -60,13 +60,12 @@ def get_market_data(symbol, interval):
 
     if "values" not in result:
         raise ValueError(
-            result.get("message", "دریافت اطلاعات ناموفق بود")
+            result.get("message", "خطا در دریافت اطلاعات")
         )
 
     data = pd.DataFrame(result["values"])
 
     data["datetime"] = pd.to_datetime(data["datetime"])
-
     data = data.set_index("datetime")
 
     for column in ["open", "high", "low", "close"]:
@@ -81,9 +80,6 @@ def get_market_data(symbol, interval):
 
     data = data.sort_index()
 
-    if len(data) < 200:
-        raise ValueError("داده کافی برای تحلیل وجود ندارد.")
-
     return get_indicators(data)
 
 
@@ -91,141 +87,168 @@ def market_status(data):
 
     last = data.iloc[-1]
 
-    close = last["Close"]
-    ema20 = last["EMA20"]
-    ema50 = last["EMA50"]
-    ema200 = last["EMA200"]
+    if (
+        last["Close"] > last["EMA200"]
+        and last["EMA20"] > last["EMA50"]
+    ):
+        return "صعودی"
 
-    if close > ema200 and ema20 > ema50:
-        return "روند صعودی"
+    if (
+        last["Close"] < last["EMA200"]
+        and last["EMA20"] < last["EMA50"]
+    ):
+        return "نزولی"
 
-    elif close < ema200 and ema20 < ema50:
-        return "روند نزولی"
-
-    return "روند نامشخص"
+    return "نامشخص"
 
 
-if st.button("شروع تحلیل سه تایم‌فریم"):
+if st.button("شروع تحلیل و بک‌تست"):
 
-    all_data = {}
+    try:
 
-    with st.spinner("در حال تحلیل سه تایم‌فریم..."):
+        all_data = {}
 
-        try:
+        with st.spinner("دریافت اطلاعات بازار..."):
 
-            for timeframe_name, interval in timeframes.items():
+            for name, interval in timeframes.items():
 
                 data = get_market_data(
                     symbols[selected_symbol],
                     interval
                 )
 
-                all_data[timeframe_name] = data
+                all_data[name] = data
 
-            st.success("هر سه تایم‌فریم دریافت شدند.")
+        st.success("اطلاعات بازار دریافت شد.")
 
-            st.subheader(f"تحلیل {selected_symbol}")
+        st.subheader("تحلیل سه تایم‌فریم")
 
-            results = []
+        report = []
 
-            for name, data in all_data.items():
+        for name, data in all_data.items():
 
-                last = data.iloc[-1]
+            last = data.iloc[-1]
 
-                results.append({
-                    "تایم‌فریم": name,
-                    "آخرین قیمت": round(float(last["Close"]), 5),
-                    "RSI": round(float(last["RSI"]), 2),
-                    "MACD": round(float(last["MACD"]), 6),
-                    "وضعیت روند": market_status(data),
-                    "زمان آخرین کندل": str(data.index[-1])
-                })
+            report.append({
+                "تایم‌فریم": name,
+                "قیمت": round(float(last["Close"]), 5),
+                "RSI": round(float(last["RSI"]), 2),
+                "MACD": round(float(last["MACD"]), 6),
+                "روند": market_status(data),
+                "آخرین کندل": str(data.index[-1])
+            })
 
-            report = pd.DataFrame(results)
+        st.dataframe(
+            pd.DataFrame(report),
+            use_container_width=True,
+            hide_index=True
+        )
 
-            st.dataframe(
-                report,
-                use_container_width=True,
-                hide_index=True
+        tabs = st.tabs(list(timeframes.keys()))
+
+        for tab, (name, data) in zip(tabs, all_data.items()):
+
+            with tab:
+
+                fig = go.Figure()
+
+                for column in [
+                    "Close",
+                    "EMA20",
+                    "EMA50",
+                    "EMA200"
+                ]:
+
+                    fig.add_trace(go.Scatter(
+                        x=data.index,
+                        y=data[column],
+                        name=column
+                    ))
+
+                fig.update_layout(
+                    template="plotly_dark",
+                    title=f"{selected_symbol} - {name}"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    use_container_width=True
+                )
+
+        st.divider()
+
+        st.header("📊 بک‌تست تاریخی")
+
+        selected_backtest = st.selectbox(
+            "تایم‌فریم بک‌تست",
+            list(timeframes.keys())
+        )
+
+        initial_balance = st.number_input(
+            "موجودی فرضی اولیه",
+            min_value=100,
+            value=10000,
+            step=100
+        )
+
+        if st.button("اجرای بک‌تست"):
+
+            result = run_backtest(
+                all_data[selected_backtest],
+                initial_balance
             )
 
-            st.subheader("نمودارهای تایم‌فریم‌ها")
+            c1, c2, c3, c4 = st.columns(4)
 
-            tabs = st.tabs(list(timeframes.keys()))
-
-            for tab, (name, data) in zip(tabs, all_data.items()):
-
-                with tab:
-
-                    last = data.iloc[-1]
-
-                    col1, col2, col3 = st.columns(3)
-
-                    col1.metric(
-                        "قیمت",
-                        f'{last["Close"]:.5f}'
-                    )
-
-                    col2.metric(
-                        "RSI",
-                        f'{last["RSI"]:.2f}'
-                    )
-
-                    col3.metric(
-                        "وضعیت روند",
-                        market_status(data)
-                    )
-
-                    fig = go.Figure()
-
-                    fig.add_trace(go.Scatter(
-                        x=data.index,
-                        y=data["Close"],
-                        name="Price"
-                    ))
-
-                    fig.add_trace(go.Scatter(
-                        x=data.index,
-                        y=data["EMA20"],
-                        name="EMA20"
-                    ))
-
-                    fig.add_trace(go.Scatter(
-                        x=data.index,
-                        y=data["EMA50"],
-                        name="EMA50"
-                    ))
-
-                    fig.add_trace(go.Scatter(
-                        x=data.index,
-                        y=data["EMA200"],
-                        name="EMA200"
-                    ))
-
-                    fig.update_layout(
-                        template="plotly_dark",
-                        title=f"{selected_symbol} - {name}",
-                        xaxis_title="Time",
-                        yaxis_title="Price"
-                    )
-
-                    st.plotly_chart(
-                        fig,
-                        use_container_width=True
-                    )
-
-            st.info(
-                "این داشبورد برای تحلیل آموزشی و آزمایشی است. "
-                "داده‌ها ممکن است تأخیر داشته باشند و "
-                "نتایج تضمین‌کننده جهت آینده بازار نیستند."
+            c1.metric(
+                "موجودی نهایی فرضی",
+                result["final_balance"]
             )
 
-        except Exception as e:
+            c2.metric(
+                "بازده تاریخی",
+                f'{result["total_return"]}%'
+            )
 
-            st.error(f"خطا در تحلیل: {e}")
+            c3.metric(
+                "حداکثر افت سرمایه",
+                f'{result["max_drawdown"]}%'
+            )
+
+            c4.metric(
+                "نرخ کندل‌های مثبت",
+                f'{result["win_rate"]}%'
+            )
+
+            history = result["history"]
+
+            fig = go.Figure()
+
+            fig.add_trace(go.Scatter(
+                x=history.index,
+                y=history["Equity"],
+                name="Equity"
+            ))
+
+            fig.update_layout(
+                template="plotly_dark",
+                title="Historical Backtest"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.warning(
+                "نتایج تاریخی فرضی هستند و کارمزد، اسپرد و لغزش قیمت "
+                "را در نظر نمی‌گیرند. تضمینی برای عملکرد آینده نیستند."
+            )
+
+    except Exception as e:
+
+        st.error(f"خطا: {e}")
 
 else:
 
-    st.info(
-        "نماد را انتخاب کن و روی شروع تحلیل سه تایم‌فریم بزن."
-    )
+    st.info("برای شروع، دکمه تحلیل را بزن.")
