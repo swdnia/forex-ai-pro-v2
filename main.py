@@ -15,6 +15,9 @@ st.set_page_config(
 st.title("🚀 FOREX AI PRO")
 st.caption("Multi-Timeframe Analysis & Backtesting")
 
+if "all_data" not in st.session_state:
+    st.session_state.all_data = None
+
 try:
     API_KEY = st.secrets["TWELVE_DATA_API_KEY"]
 except Exception:
@@ -43,7 +46,6 @@ selected_symbol = st.sidebar.selectbox(
 
 
 def get_market_data(symbol, interval):
-
     response = requests.get(
         "https://api.twelvedata.com/time_series",
         params={
@@ -84,7 +86,6 @@ def get_market_data(symbol, interval):
 
 
 def market_status(data):
-
     last = data.iloc[-1]
 
     if (
@@ -102,97 +103,103 @@ def market_status(data):
     return "نامشخص"
 
 
-if st.button("شروع تحلیل و بک‌تست"):
+if st.button("شروع تحلیل و دریافت اطلاعات"):
 
     try:
-
         all_data = {}
 
-        with st.spinner("دریافت اطلاعات بازار..."):
-
+        with st.spinner("در حال دریافت اطلاعات بازار..."):
             for name, interval in timeframes.items():
-
                 data = get_market_data(
                     symbols[selected_symbol],
                     interval
                 )
-
                 all_data[name] = data
 
-        st.success("اطلاعات بازار دریافت شد.")
+        st.session_state.all_data = all_data
+        st.session_state.selected_symbol = selected_symbol
 
-        st.subheader("تحلیل سه تایم‌فریم")
+        st.success("اطلاعات بازار با موفقیت دریافت شد.")
 
-        report = []
+    except Exception as e:
+        st.error(f"خطا: {e}")
 
-        for name, data in all_data.items():
 
-            last = data.iloc[-1]
+if st.session_state.all_data is not None:
 
-            report.append({
-                "تایم‌فریم": name,
-                "قیمت": round(float(last["Close"]), 5),
-                "RSI": round(float(last["RSI"]), 2),
-                "MACD": round(float(last["MACD"]), 6),
-                "روند": market_status(data),
-                "آخرین کندل": str(data.index[-1])
-            })
+    all_data = st.session_state.all_data
+    current_symbol = st.session_state.selected_symbol
 
-        st.dataframe(
-            pd.DataFrame(report),
-            use_container_width=True,
-            hide_index=True
-        )
+    st.subheader("تحلیل سه تایم‌فریم")
 
-        tabs = st.tabs(list(timeframes.keys()))
+    report = []
 
-        for tab, (name, data) in zip(tabs, all_data.items()):
+    for name, data in all_data.items():
 
-            with tab:
+        last = data.iloc[-1]
 
-                fig = go.Figure()
+        report.append({
+            "تایم‌فریم": name,
+            "قیمت": round(float(last["Close"]), 5),
+            "RSI": round(float(last["RSI"]), 2),
+            "MACD": round(float(last["MACD"]), 6),
+            "روند": market_status(data),
+            "آخرین کندل": str(data.index[-1])
+        })
 
-                for column in [
-                    "Close",
-                    "EMA20",
-                    "EMA50",
-                    "EMA200"
-                ]:
+    st.dataframe(
+        pd.DataFrame(report),
+        use_container_width=True,
+        hide_index=True
+    )
 
-                    fig.add_trace(go.Scatter(
+    tabs = st.tabs(list(timeframes.keys()))
+
+    for tab, (name, data) in zip(tabs, all_data.items()):
+
+        with tab:
+
+            fig = go.Figure()
+
+            for column in ["Close", "EMA20", "EMA50", "EMA200"]:
+
+                fig.add_trace(
+                    go.Scatter(
                         x=data.index,
                         y=data[column],
                         name=column
-                    ))
-
-                fig.update_layout(
-                    template="plotly_dark",
-                    title=f"{selected_symbol} - {name}"
+                    )
                 )
 
-                st.plotly_chart(
-                    fig,
-                    use_container_width=True
-                )
+            fig.update_layout(
+                template="plotly_dark",
+                title=f"{current_symbol} - {name}"
+            )
 
-        st.divider()
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
 
-        st.header("📊 بک‌تست تاریخی")
+    st.divider()
 
-        selected_backtest = st.selectbox(
-            "تایم‌فریم بک‌تست",
-            list(timeframes.keys())
-        )
+    st.header("📊 بک‌تست تاریخی")
 
-        initial_balance = st.number_input(
-            "موجودی فرضی اولیه",
-            min_value=100,
-            value=10000,
-            step=100
-        )
+    selected_backtest = st.selectbox(
+        "تایم‌فریم بک‌تست",
+        list(all_data.keys())
+    )
 
-        if st.button("اجرای بک‌تست"):
+    initial_balance = st.number_input(
+        "موجودی فرضی اولیه",
+        min_value=100,
+        value=10000,
+        step=100
+    )
 
+    if st.button("اجرای بک‌تست"):
+
+        try:
             result = run_backtest(
                 all_data[selected_backtest],
                 initial_balance
@@ -224,11 +231,13 @@ if st.button("شروع تحلیل و بک‌تست"):
 
             fig = go.Figure()
 
-            fig.add_trace(go.Scatter(
-                x=history.index,
-                y=history["Equity"],
-                name="Equity"
-            ))
+            fig.add_trace(
+                go.Scatter(
+                    x=history.index,
+                    y=history["Equity"],
+                    name="Equity"
+                )
+            )
 
             fig.update_layout(
                 template="plotly_dark",
@@ -241,14 +250,13 @@ if st.button("شروع تحلیل و بک‌تست"):
             )
 
             st.warning(
-                "نتایج تاریخی فرضی هستند و کارمزد، اسپرد و لغزش قیمت "
-                "را در نظر نمی‌گیرند. تضمینی برای عملکرد آینده نیستند."
+                "این نتایج صرفاً شبیه‌سازی تاریخی هستند. "
+                "کارمزد، اسپرد و لغزش قیمت لحاظ نشده‌اند "
+                "و عملکرد گذشته تضمین‌کننده آینده نیست."
             )
 
-    except Exception as e:
-
-        st.error(f"خطا: {e}")
+        except Exception as e:
+            st.error(f"خطا در بک‌تست: {e}")
 
 else:
-
     st.info("برای شروع، دکمه تحلیل را بزن.")
