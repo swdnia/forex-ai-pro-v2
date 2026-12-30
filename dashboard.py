@@ -1,56 +1,48 @@
 import streamlit as st
-import pandas as pd
 import plotly.graph_objects as go
 
 
 def show_dashboard(data, symbol):
 
-    st.title("FOREX AI PRO")
-
+    st.title("🚀 FOREX AI PRO")
     st.subheader(f"Market: {symbol}")
 
     if data.empty:
         st.warning("No market data available")
         return
 
-    latest_price = float(data["Close"].iloc[-1])
+    latest = data.iloc[-1]
 
     st.metric(
-        "Current Price",
-        round(latest_price, 5)
+        "Latest Price",
+        f"{float(latest['Close']):.5f}"
     )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("RSI", f"{latest['RSI']:.2f}")
+    col2.metric("MACD", f"{latest['MACD']:.5f}")
+    col3.metric("EMA 20", f"{latest['EMA20']:.5f}")
 
     fig = go.Figure()
 
-    fig.add_trace(
-        go.Scatter(
-            x=data.index,
-            y=data["Close"],
-            name="Market Price"
-        )
-    )
+    fig.add_trace(go.Scatter(
+        x=data.index,
+        y=data["Close"],
+        name="Market Price"
+    ))
 
-    if "SMA20" in data.columns:
-        fig.add_trace(
-            go.Scatter(
+    for column in ["EMA20", "EMA50", "EMA200"]:
+        if column in data.columns:
+            fig.add_trace(go.Scatter(
                 x=data.index,
-                y=data["SMA20"],
-                name="SMA 20"
-            )
-        )
-
-    if "SMA50" in data.columns:
-        fig.add_trace(
-            go.Scatter(
-                x=data.index,
-                y=data["SMA50"],
-                name="SMA 50"
-            )
-        )
+                y=data[column],
+                name=column
+            ))
 
     fig.update_layout(
         template="plotly_dark",
-        title="Market Chart",
+        title=f"{symbol} Market Analysis",
         xaxis_title="Time",
         yaxis_title="Price"
     )
