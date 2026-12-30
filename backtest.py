@@ -6,13 +6,8 @@ def run_backtest(data, initial_balance=10000):
     data = data.copy()
 
     required = [
-        "Close",
-        "EMA20",
-        "EMA50",
-        "EMA200",
-        "RSI",
-        "MACD",
-        "MACD_SIGNAL"
+        "Close", "EMA20", "EMA50",
+        "EMA200", "RSI", "MACD", "MACD_SIGNAL"
     ]
 
     if not all(col in data.columns for col in required):
@@ -20,17 +15,17 @@ def run_backtest(data, initial_balance=10000):
 
     data = data.dropna(subset=required).copy()
 
-    if len(data) < 200:
-        raise ValueError("داده کافی برای بک‌تست وجود ندارد.")
+    if len(data) < 30:
+        raise ValueError("داده معتبر کافی نیست.")
 
-    buy_condition = (
+    buy = (
         (data["Close"] > data["EMA200"]) &
         (data["EMA20"] > data["EMA50"]) &
         (data["MACD"] > data["MACD_SIGNAL"]) &
         (data["RSI"] > 50)
     )
 
-    sell_condition = (
+    sell = (
         (data["Close"] < data["EMA200"]) &
         (data["EMA20"] < data["EMA50"]) &
         (data["MACD"] < data["MACD_SIGNAL"]) &
@@ -38,11 +33,9 @@ def run_backtest(data, initial_balance=10000):
     )
 
     data["Position"] = 0
+    data.loc[buy, "Position"] = 1
+    data.loc[sell, "Position"] = -1
 
-    data.loc[buy_condition, "Position"] = 1
-    data.loc[sell_condition, "Position"] = -1
-
-    # اعمال سیگنال با یک کندل تأخیر
     data["Position"] = data["Position"].shift(1).fillna(0)
 
     data["Market_Return"] = data["Close"].pct_change().fillna(0)
@@ -57,10 +50,7 @@ def run_backtest(data, initial_balance=10000):
     )
 
     data["Peak"] = data["Equity"].cummax()
-
-    data["Drawdown"] = (
-        data["Equity"] / data["Peak"] - 1
-    )
+    data["Drawdown"] = data["Equity"] / data["Peak"] - 1
 
     total_return = (
         data["Equity"].iloc[-1] / initial_balance - 1
@@ -68,16 +58,12 @@ def run_backtest(data, initial_balance=10000):
 
     max_drawdown = data["Drawdown"].min() * 100
 
-    active_periods = data[data["Position"] != 0]
+    active = data[data["Position"] != 0]
 
-    win_rate = 0
-
-    if len(active_periods) > 0:
-        wins = (
-            active_periods["Strategy_Return"] > 0
-        ).sum()
-
-        win_rate = wins / len(active_periods) * 100
+    win_rate = (
+        (active["Strategy_Return"] > 0).mean() * 100
+        if len(active) else 0
+    )
 
     return {
         "initial_balance": initial_balance,
