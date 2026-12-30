@@ -12,8 +12,15 @@ def analyze_market(data):
 
     data = data.copy()
 
-    required = ["Close", "RSI", "EMA20", "EMA50", "EMA200",
-                "MACD", "MACD_SIGNAL"]
+    required = [
+        "Close",
+        "RSI",
+        "EMA20",
+        "EMA50",
+        "EMA200",
+        "MACD",
+        "MACD_SIGNAL"
+    ]
 
     if not all(col in data.columns for col in required):
         return {
@@ -32,9 +39,12 @@ def analyze_market(data):
     macd = last["MACD"]
     macd_signal = last["MACD_SIGNAL"]
 
-    values = [close, rsi, ema20, ema50, ema200, macd, macd_signal]
+    values = [
+        close, rsi, ema20, ema50,
+        ema200, macd, macd_signal
+    ]
 
-    if pd.isna(values).any() if hasattr(values, "any") else any(pd.isna(v) for v in values):
+    if any(pd.isna(v) for v in values):
         return {
             "signal": "WAIT",
             "confidence": 0,
@@ -68,11 +78,11 @@ def analyze_market(data):
 
     if buy_score >= 3 and buy_score > sell_score:
         signal = "BUY"
-        reason = "روند و اندیکاتورها نشانه‌های صعودی دارند"
+        reason = "نشانه‌های صعودی در اندیکاتورها دیده می‌شود"
 
     elif sell_score >= 3 and sell_score > buy_score:
         signal = "SELL"
-        reason = "روند و اندیکاتورها نشانه‌های نزولی دارند"
+        reason = "نشانه‌های نزولی در اندیکاتورها دیده می‌شود"
 
     else:
         signal = "WAIT"
