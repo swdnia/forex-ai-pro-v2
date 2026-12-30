@@ -1,32 +1,85 @@
 import pandas as pd
 
 
-def calculate_indicators(data):
-    data = data.copy()
-
-    data["SMA20"] = data["Close"].rolling(20).mean()
-    data["SMA50"] = data["Close"].rolling(50).mean()
-
-    return data
-
-
 def analyze_market(data):
 
-    if len(data) < 50:
-        return "WAIT"
+    if data is None or len(data) < 200:
+        return {
+            "signal": "WAIT",
+            "confidence": 0,
+            "reason": "داده کافی برای تحلیل وجود ندارد"
+        }
 
-    data = calculate_indicators(data)
+    data = data.copy()
 
-    sma20 = data["SMA20"].iloc[-1]
-    sma50 = data["SMA50"].iloc[-1]
+    required = ["Close", "RSI", "EMA20", "EMA50", "EMA200",
+                "MACD", "MACD_SIGNAL"]
 
-    if pd.isna(sma20) or pd.isna(sma50):
-        return "WAIT"
+    if not all(col in data.columns for col in required):
+        return {
+            "signal": "WAIT",
+            "confidence": 0,
+            "reason": "اندیکاتورها محاسبه نشده‌اند"
+        }
 
-    if sma20 > sma50:
-        return "BUY"
+    last = data.iloc[-1]
 
-    elif sma20 < sma50:
-        return "SELL"
+    close = last["Close"]
+    rsi = last["RSI"]
+    ema20 = last["EMA20"]
+    ema50 = last["EMA50"]
+    ema200 = last["EMA200"]
+    macd = last["MACD"]
+    macd_signal = last["MACD_SIGNAL"]
 
-    return "WAIT"
+    values = [close, rsi, ema20, ema50, ema200, macd, macd_signal]
+
+    if pd.isna(values).any() if hasattr(values, "any") else any(pd.isna(v) for v in values):
+        return {
+            "signal": "WAIT",
+            "confidence": 0,
+            "reason": "داده‌های تحلیل ناقص هستند"
+        }
+
+    buy_score = 0
+    sell_score = 0
+
+    if close > ema200:
+        buy_score += 1
+    elif close < ema200:
+        sell_score += 1
+
+    if ema20 > ema50:
+        buy_score += 1
+    elif ema20 < ema50:
+        sell_score += 1
+
+    if macd > macd_signal:
+        buy_score += 1
+    elif macd < macd_signal:
+        sell_score += 1
+
+    if 50 < rsi < 70:
+        buy_score += 1
+    elif 30 < rsi < 50:
+        sell_score += 1
+
+    confidence = max(buy_score, sell_score) * 25
+
+    if buy_score >= 3 and buy_score > sell_score:
+        signal = "BUY"
+        reason = "روند و اندیکاتورها نشانه‌های صعودی دارند"
+
+    elif sell_score >= 3 and sell_score > buy_score:
+        signal = "SELL"
+        reason = "روند و اندیکاتورها نشانه‌های نزولی دارند"
+
+    else:
+        signal = "WAIT"
+        reason = "تأیید کافی برای جهت بازار وجود ندارد"
+
+    return {
+        "signal": signal,
+        "confidence": confidence,
+        "reason": reason
+    }
