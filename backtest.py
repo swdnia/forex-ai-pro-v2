@@ -1,75 +1,124 @@
 import pandas as pd
 
 
-def run_backtest(data, initial_balance=10000):
+def run_backtest(data, initial_balance=1000):
 
     data = data.copy()
 
     required = [
-        "Close", "EMA20", "EMA50",
-        "EMA200", "RSI", "MACD", "MACD_SIGNAL"
+        "Close",
+        "EMA20",
+        "EMA50",
+        "EMA200",
+        "RSI",
+        "MACD",
+        "MACD_SIGNAL"
     ]
 
     if not all(col in data.columns for col in required):
-        raise ValueError("اندیکاتورها کامل نیستند.")
+        raise ValueError("داده‌های اندیکاتورها کامل نیستند")
 
-    data = data.dropna(subset=required).copy()
+    if len(data) < 200:
+        return {
+            "Initial Balance": initial_balance,
+            "Final Balance": initial_balance,
+            "Profit": 0,
+            "Profit Percent": 0,
+            "Trades": 0,
+            "Win Rate": 0
+        }
 
-    if len(data) < 30:
-        raise ValueError("داده معتبر کافی نیست.")
+    balance = float(initial_balance)
+    position = 0
+    entry_price = 0
 
-    buy = (
-        (data["Close"] > data["EMA200"]) &
-        (data["EMA20"] > data["EMA50"]) &
-        (data["MACD"] > data["MACD_SIGNAL"]) &
-        (data["RSI"] > 50)
-    )
+    trades = []
+    wins = 0
 
-    sell = (
-        (data["Close"] < data["EMA200"]) &
-        (data["EMA20"] < data["EMA50"]) &
-        (data["MACD"] < data["MACD_SIGNAL"]) &
-        (data["RSI"] < 50)
-    )
+    for i in range(1, len(data)):
 
-    data["Position"] = 0
-    data.loc[buy, "Position"] = 1
-    data.loc[sell, "Position"] = -1
+        price = float(data["Close"].iloc[i])
 
-    data["Position"] = data["Position"].shift(1).fillna(0)
+        ema20 = data["EMA20"].iloc[i]
+        ema50 = data["EMA50"].iloc[i]
+        ema200 = data["EMA200"].iloc[i]
 
-    data["Market_Return"] = data["Close"].pct_change().fillna(0)
+        rsi = data["RSI"].iloc[i]
 
-    data["Strategy_Return"] = (
-        data["Position"] * data["Market_Return"]
-    )
+        macd = data["MACD"].iloc[i]
+        signal = data["MACD_SIGNAL"].iloc[i]
 
-    data["Equity"] = (
-        initial_balance *
-        (1 + data["Strategy_Return"]).cumprod()
-    )
+        if pd.isna([ema20, ema50, ema200, rsi, macd, signal]).any():
+            continue
 
-    data["Peak"] = data["Equity"].cummax()
-    data["Drawdown"] = data["Equity"] / data["Peak"] - 1
+        buy_signal = (
+            ema20 > ema50 > ema200
+            and rsi > 50
+            and macd > signal
+        )
 
-    total_return = (
-        data["Equity"].iloc[-1] / initial_balance - 1
-    ) * 100
+        sell_signal = (
+            ema20 < ema50 < ema200
+            and rsi < 50
+            and macd < signal
+        )
 
-    max_drawdown = data["Drawdown"].min() * 100
+        if position == 0:
 
-    active = data[data["Position"] != 0]
+            if buy_signal:
+                position = 1
+                entry_price = price
+
+            elif sell_signal:
+                position = -1
+                entry_price = price
+
+        elif position == 1 and sell_signal:
+
+            profit_percent = (price - entry_price) / entry_price
+            profit = balance * profit_percent
+
+            balance += profit
+
+            trades.append(profit)
+
+            if profit > 0:
+                wins += 1
+
+            position = 0
+
+        elif position == -1 and buy_signal:
+
+            profit_percent = (entry_price - price) / entry_price
+            profit = balance * profit_percent
+
+            balance += profit
+
+            trades.append(profit)
+
+            if profit > 0:
+                wins += 1
+
+            position = 0
+
+    total_trades = len(trades)
 
     win_rate = (
-        (active["Strategy_Return"] > 0).mean() * 100
-        if len(active) else 0
+        (wins / total_trades) * 100
+        if total_trades > 0 else 0
+    )
+
+    total_profit = balance - initial_balance
+
+    profit_percent = (
+        (total_profit / initial_balance) * 100
     )
 
     return {
-        "initial_balance": initial_balance,
-        "final_balance": round(data["Equity"].iloc[-1], 2),
-        "total_return": round(total_return, 2),
-        "max_drawdown": round(max_drawdown, 2),
-        "win_rate": round(win_rate, 2),
-        "history": data
+        "Initial Balance": round(initial_balance, 2),
+        "Final Balance": round(balance, 2),
+        "Profit": round(total_profit, 2),
+        "Profit Percent": round(profit_percent, 2),
+        "Trades": total_trades,
+        "Win Rate": round(win_rate, 2)
     }
