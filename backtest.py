@@ -18,22 +18,12 @@ def run_backtest(data, initial_balance=1000):
     if not all(col in data.columns for col in required):
         raise ValueError("داده‌های اندیکاتورها کامل نیستند")
 
-    if len(data) < 200:
-        return {
-            "Initial Balance": initial_balance,
-            "Final Balance": initial_balance,
-            "Profit": 0,
-            "Profit Percent": 0,
-            "Trades": 0,
-            "Win Rate": 0
-        }
-
     balance = float(initial_balance)
     position = 0
-    entry_price = 0
+    entry_price = 0.0
 
+    equity_history = []
     trades = []
-    wins = 0
 
     for i in range(1, len(data)):
 
@@ -42,13 +32,14 @@ def run_backtest(data, initial_balance=1000):
         ema20 = data["EMA20"].iloc[i]
         ema50 = data["EMA50"].iloc[i]
         ema200 = data["EMA200"].iloc[i]
-
         rsi = data["RSI"].iloc[i]
-
         macd = data["MACD"].iloc[i]
         signal = data["MACD_SIGNAL"].iloc[i]
 
-        if pd.isna([ema20, ema50, ema200, rsi, macd, signal]).any():
+        if pd.isna([
+            ema20, ema50, ema200,
+            rsi, macd, signal
+        ]).any():
             continue
 
         buy_signal = (
@@ -75,44 +66,62 @@ def run_backtest(data, initial_balance=1000):
 
         elif position == 1 and sell_signal:
 
-            profit_percent = (price - entry_price) / entry_price
-            profit = balance * profit_percent
+            profit = balance * (
+                (price - entry_price) / entry_price
+            )
 
             balance += profit
-
             trades.append(profit)
-
-            if profit > 0:
-                wins += 1
-
             position = 0
 
         elif position == -1 and buy_signal:
 
-            profit_percent = (entry_price - price) / entry_price
-            profit = balance * profit_percent
+            profit = balance * (
+                (entry_price - price) / entry_price
+            )
 
             balance += profit
-
             trades.append(profit)
-
-            if profit > 0:
-                wins += 1
-
             position = 0
+
+        equity_history.append({
+            "Time": data.index[i],
+            "Equity": balance
+        })
+
+    # بستن موقعیت باز در آخرین قیمت
+    if position != 0:
+
+        price = float(data["Close"].iloc[-1])
+
+        if position == 1:
+            profit = balance * (
+                (price - entry_price) / entry_price
+            )
+        else:
+            profit = balance * (
+                (entry_price - price) / entry_price
+            )
+
+        balance += profit
+        trades.append(profit)
 
     total_trades = len(trades)
 
+    wins = sum(1 for trade in trades if trade > 0)
+
     win_rate = (
-        (wins / total_trades) * 100
-        if total_trades > 0 else 0
+        wins / total_trades * 100
+        if total_trades else 0
     )
 
     total_profit = balance - initial_balance
 
     profit_percent = (
-        (total_profit / initial_balance) * 100
+        total_profit / initial_balance * 100
     )
+
+    history = pd.DataFrame(equity_history)
 
     return {
         "Initial Balance": round(initial_balance, 2),
@@ -120,5 +129,6 @@ def run_backtest(data, initial_balance=1000):
         "Profit": round(total_profit, 2),
         "Profit Percent": round(profit_percent, 2),
         "Trades": total_trades,
-        "Win Rate": round(win_rate, 2)
+        "Win Rate": round(win_rate, 2),
+        "history": history
     }
